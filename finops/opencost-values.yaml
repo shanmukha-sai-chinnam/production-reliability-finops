@@ -1,0 +1,41 @@
+# OpenCost Helm Values for Kubernetes Pod-Level GPU Cost Attribution & Chargebacks
+# Pairs with NVIDIA DCGM Exporter (`DCGM_FI_DEV_GPU_UTIL`, `DCGM_FI_DEV_FB_USED`) in Prometheus.
+opencost:
+  exporter:
+    defaultClusterId: "ai-infra-gpu-prod"
+    extraEnv:
+      PROMETHEUS_SERVER_ENDPOINT: "http://prometheus-kube-prometheus-prometheus.telemetry.svc.cluster.local:9090"
+      CLOUD_PROVIDER_API_KEY: ""
+      EMIT_KSM_V1_METRICS_ONLY: "true"
+    defaultLabels:
+      team: "label:ai.infra/team"
+      tenant: "label:ai.infra/tenant"
+      workload: "label:app.kubernetes.io/part-of"
+  prometheus:
+    internal:
+      enabled: true
+      serviceName: "prometheus-kube-prometheus-prometheus"
+      namespaceName: "telemetry"
+      port: 9090
+  customPricing:
+    enabled: true
+    createConfigmap: true
+    costModel:
+      description: "2026 GPU Cluster Chargeback Model (H100/H200/B200 On-Demand & Spot)"
+      CPU: "0.031611"
+      spotCPU: "0.009500"
+      RAM: "0.004237"
+      spotRAM: "0.001270"
+      # Baseline per-GPU hourly rate when cloud price API is unavailable (e.g., H100 ~$6.88/hr On-Demand, ~$2.44/hr Spot)
+      GPU: "6.88"
+      storage: "0.000110"
+      zoneNetworkEgress: "0.01"
+      regionNetworkEgress: "0.01"
+      internetNetworkEgress: "0.09"
+  ui:
+    enabled: true
+  metrics:
+    serviceMonitor:
+      enabled: true
+      additionalLabels:
+        release: kube-prometheus-stack

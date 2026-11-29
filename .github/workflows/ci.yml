@@ -1,0 +1,36 @@
+name: CI Validation
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-python@v7
+        with:
+          python-version: "3.11"
+
+      - name: Install Dependencies
+        run: pip install pyyaml pytest ruff
+
+      - name: Lint Python Sources
+        run: ruff check .
+
+      - name: Validate YAML Manifests
+        run: python3 -c 'import pathlib, yaml; [list(yaml.safe_load_all(p.read_text())) for p in list(pathlib.Path(".").rglob("*.yaml")) + list(pathlib.Path(".").rglob("*.yml")) if ".git" not in p.parts]'
+
+      - name: Run Reliability, FinOps & Security Test Suite
+        run: pytest -v tests/

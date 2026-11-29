@@ -1,0 +1,60 @@
+# Multi-Region Active-Passive Failover via Envoy Outlier Detection, Health Checks & Priorities
+static_resources:
+  clusters:
+    - name: llm_inference_multi_region
+      connect_timeout: 2s
+      type: STRICT_DNS
+      dns_lookup_family: V4_ONLY
+      lb_policy: ROUND_ROBIN
+      # Disable panic mode so 100% Priority 0 ejection cleanly fails over to Priority 1
+      common_lb_config:
+        healthy_panic_threshold:
+          value: 0.0
+      health_checks:
+        - timeout: 1.5s
+          interval: 5s
+          unhealthy_threshold: 2
+          healthy_threshold: 3
+          http_health_check:
+            path: /health
+            expected_statuses:
+              - start: 200
+                end: 299
+      outlier_detection:
+        consecutive_5xx: 3
+        consecutive_local_origin_failure: 3
+        interval: 5s
+        base_ejection_time: 30s
+        max_ejection_time: 120s
+        max_ejection_percent: 100
+        enforcing_consecutive_5xx: 100
+      circuit_breakers:
+        thresholds:
+          - priority: DEFAULT
+            max_connections: 2048
+            max_pending_requests: 1024
+            max_requests: 2048
+            max_retries: 2
+      load_assignment:
+        cluster_name: llm_inference_multi_region
+        endpoints:
+          # Priority 0: Primary Region (us-east-1)
+          - priority: 0
+            locality:
+              region: us-east-1
+            lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: llm-gateway.us-east-1.internal
+                      port_value: 4000
+          # Priority 1: Failover Region (us-west-2) activated automatically when Priority 0 ejects
+          - priority: 1
+            locality:
+              region: us-west-2
+            lb_endpoints:
+              - endpoint:
+                  address:
+                    socket_address:
+                      address: llm-gateway.us-west-2.internal
+                      port_value: 4000

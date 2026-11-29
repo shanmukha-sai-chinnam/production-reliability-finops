@@ -1,0 +1,154 @@
+# Hardened Kubernetes Agent Sandbox (kubernetes-sigs/agent-sandbox + gVisor) & Zero-Trust Egress Policy
+apiVersion: v1
+kind: Namespace
+metadata:
+  name: agent-sandboxes
+  labels:
+    kubernetes.io/metadata.name: agent-sandboxes
+    pod-security.kubernetes.io/enforce: restricted
+    pod-security.kubernetes.io/audit: restricted
+    pod-security.kubernetes.io/warn: restricted
+---
+apiVersion: agents.x-k8s.io/v1alpha1
+kind: SandboxTemplate
+metadata:
+  name: untrusted-agent-tool-sandbox
+  namespace: agent-sandboxes
+  labels:
+    app.kubernetes.io/name: agent-sandbox
+    app.kubernetes.io/component: agent-sandbox
+spec:
+  podTemplate:
+    metadata:
+      labels:
+        app.kubernetes.io/name: agent-sandbox
+        app.kubernetes.io/component: agent-sandbox
+    spec:
+      runtimeClassName: gvisor
+      automountServiceAccountToken: false
+      hostNetwork: false
+      hostPID: false
+      hostIPC: false
+      terminationGracePeriodSeconds: 15
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        fsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: sandbox-runner
+          image: ghcr.io/ai-infra/agent-sandbox-runtime:v0.3.2
+          imagePullPolicy: IfNotPresent
+          ports:
+            - name: mcp-exec
+              containerPort: 8080
+              protocol: TCP
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            capabilities:
+              drop:
+                - ALL
+            seccompProfile:
+              type: RuntimeDefault
+          env:
+            - name: SANDBOX_RUNTIME
+              value: gvisor
+            - name: HOME
+              value: /tmp/sandbox-home
+          resources:
+            requests:
+              cpu: "250m"
+              memory: "512Mi"
+              ephemeral-storage: "256Mi"
+            limits:
+              cpu: "1000m"
+              memory: "2Gi"
+              ephemeral-storage: "1Gi"
+          volumeMounts:
+            - name: tmp-workspace
+              mountPath: /tmp
+      volumes:
+        - name: tmp-workspace
+          emptyDir:
+            sizeLimit: 256Mi
+---
+apiVersion: agents.x-k8s.io/v1alpha1
+kind: SandboxWarmPool
+metadata:
+  name: agent-tool-warm-pool
+  namespace: agent-sandboxes
+  labels:
+    app.kubernetes.io/name: agent-sandbox
+    app.kubernetes.io/component: warm-pool
+spec:
+  replicas: 5
+  sandboxTemplateRef:
+    name: untrusted-agent-tool-sandbox
+---
+apiVersion: agents.x-k8s.io/v1alpha1
+kind: SandboxClaim
+metadata:
+  name: mcp-code-exec-claim-001
+  namespace: agent-sandboxes
+  labels:
+    app.kubernetes.io/name: agent-sandbox
+    app.kubernetes.io/component: sandbox-claim
+spec:
+  sandboxTemplateRef:
+    name: untrusted-agent-tool-sandbox
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: isolate-agent-sandbox-egress
+  namespace: agent-sandboxes
+spec:
+  podSelector:
+    matchLabels:
+      app.kubernetes.io/component: agent-sandbox
+  policyTypes:
+    - Ingress
+    - Egress
+  ingress:
+    # Only the authenticated MCP gateway may invoke the sandboxed tool runner
+    - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: agent-orchestrator
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/component: mcp-gateway
+      ports:
+        - protocol: TCP
+          port: 8080
+  egress:
+    # Allow cluster DNS lookup only to kube-system CoreDNS
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: kube-system
+      ports:
+        - protocol: UDP
+          port: 53
+        - protocol: TCP
+          port: 53
+    # Allow external HTTPS while explicitly blocking EC2 IMDS and cluster/private internal CIDRs
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except:
+              - 169.254.169.254/32
+              - 169.254.0.0/16
+              - 10.0.0.0/8
+              - 172.16.0.0/12
+              - 192.168.0.0/16
+              - 100.64.0.0/10
+      ports:
+        - protocol: TCP
+          port: 443
