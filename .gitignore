@@ -1,0 +1,55 @@
+# Byte-compiled / optimized / DLL files
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+
+# Environments
+.env
+.venv
+env/
+venv/
+ENV/
+
+# Kubernetes / Helm
+*.kubeconfig
+kubeconfig*
+.helm/
+
+# Terraform / OpenTofu
+*.tfstate
+*.tfstate.*
+crash.log
+crash.*.log
+*.tfvars
+*.tfvars.json
+override.tf
+override.tf.json
+*_override.tf
+*_override.tf.json
+.terraform/
+.terraform.lock.hcl
+.tofu/
+
+# Model Checkpoints & Large Data
+checkpoints/
+models/
+*.pt
+*.bin
+*.safetensors
+*.gguf
+data/
+downloads/
+
+# Benchmark outputs & Logs
+*.log
+results/
+benchmarks/output/
+reports/
+
+# Editor / OS
+.DS_Store
+.idea/
+.vscode/
+*.swp
+*.swo
